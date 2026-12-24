@@ -649,9 +649,38 @@ function enter_aliyunpan_opentoken() {
 
 function settings_aliyunpan_opentoken() {
 
-    if [ -f "${1}/open_tv_token_url.txt" ]; then
-        mv "${1}/open_tv_token_url.txt" "${1}/open_tv_token_url.txt.bak"
-    fi
+    #if [ -f "${1}/open_tv_token_url.txt" ]; then
+    #    mv "${1}/open_tv_token_url.txt" "${1}/open_tv_token_url.txt.bak"
+    #fi
+    config_dir=${1}
+    if [ -n "${config_dir}" ]; then
+        qrocde_common "阿里云盘 TV Token" "${config_dir}" "/aliyuntvtoken/alitoken2.py"
+        if [ ! -f "${config_dir}/open_tv_token_url.txt" ] || [ ! -f "${config_dir}/myopentoken.txt" ]; then
+            ERROR "阿里云盘 TV Token 配置失败！"
+            exit 1
+        fi
+        if ! docker container inspect xiaoya-aliyuntvtoken_connector > /dev/null 2>&1; then
+            while true; do
+                INFO "是否自建阿里云盘 TV Token 令牌刷新接口 [Y/n]（默认 Y）"
+                read -erp "INSTALL_TVTOKEN:" INSTALL_TVTOKEN
+                [[ -z "${INSTALL_TVTOKEN}" ]] && INSTALL_TVTOKEN="Y"
+                if [[ ${INSTALL_TVTOKEN} == [YyNn] ]]; then
+                    break
+                else
+                    ERROR "非法输入，请输入 [Y/n]"
+                fi
+            done
+            if [[ ${INSTALL_TVTOKEN} == [Yy] ]]; then
+                install_xiaoya_aliyuntvtoken_connector "${config_dir}"
+            else
+                WARN "请手动配置 ${config_dir}/open_tv_token_url.txt 文件，内容为 TV Token 令牌刷新接口地址"
+                WARN "配置完成请手动重启小雅容器！"
+            fi
+        fi
+    else
+        ERROR "小雅配置文件目录获取失败咯！请检查小雅容器是否已创建！"
+        exit 1
+    fi    
 
     if [ "${2}" == "force" ]; then
         enter_aliyunpan_opentoken "${1}"
@@ -1230,34 +1259,34 @@ function install_xiaoya_alist() {
 
     settings_aliyunpan_refreshtoken "${CONFIG_DIR}"
 
-    if [ -f "${CONFIG_DIR}/open_tv_token_url.txt" ]; then
-        check_aliyunpan_tvtoken "${CONFIG_DIR}"
-    else
-        settings_aliyunpan_opentoken "${CONFIG_DIR}"
-    fi
+#    if [ -f "${CONFIG_DIR}/open_tv_token_url.txt" ]; then
+#        check_aliyunpan_tvtoken "${CONFIG_DIR}"
+#    else
+#        settings_aliyunpan_opentoken "${CONFIG_DIR}"
+#    fi
 
     settings_aliyunpan_folder_id "${CONFIG_DIR}"
 
-    settings_quark_cookie "${CONFIG_DIR}"
-
-    if [ -f "${CONFIG_DIR}/quark_cookie.txt" ] && [ ! -f "${CONFIG_DIR}/quarkshare_list.txt" ] && command -v base64 > /dev/null 2>&1; then
-        while true; do
-            INFO "是否使用小雅官方分享的 quarkshare_list.txt 文件 [Y/n]（默认 y）"
-            read -erp "quarkshare_list_choose:" quarkshare_list_choose
-            [[ -z "${quarkshare_list_choose}" ]] && quarkshare_list_choose="y"
-            if [[ ${quarkshare_list_choose} == [YyNn] ]]; then
-                break
-            else
-                ERROR "非法输入，请输入 [Y/n]"
-            fi
-        done
-        if [[ ${quarkshare_list_choose} == [Yy] ]]; then
-            echo "${quarkshare_list_base64}" | base64 --decode > "${CONFIG_DIR}/quarkshare_list.txt"
-            auto_chown "${CONFIG_DIR}/quarkshare_list.txt"
-        fi
-    fi
-
-    settings_uc_cookie "${CONFIG_DIR}"
+#    settings_quark_cookie "${CONFIG_DIR}"
+#
+#    if [ -f "${CONFIG_DIR}/quark_cookie.txt" ] && [ ! -f "${CONFIG_DIR}/quarkshare_list.txt" ] && command -v base64 > /dev/null 2>&1; then
+#        while true; do
+#            INFO "是否使用小雅官方分享的 quarkshare_list.txt 文件 [Y/n]（默认 y）"
+#            read -erp "quarkshare_list_choose:" quarkshare_list_choose
+#            [[ -z "${quarkshare_list_choose}" ]] && quarkshare_list_choose="y"
+#            if [[ ${quarkshare_list_choose} == [YyNn] ]]; then
+#                break
+#            else
+#                ERROR "非法输入，请输入 [Y/n]"
+#            fi
+#        done
+#        if [[ ${quarkshare_list_choose} == [Yy] ]]; then
+#            echo "${quarkshare_list_base64}" | base64 --decode > "${CONFIG_DIR}/quarkshare_list.txt"
+#            auto_chown "${CONFIG_DIR}/quarkshare_list.txt"
+#        fi
+#    fi
+#
+#    settings_uc_cookie "${CONFIG_DIR}"
 
     settings_115_cookie "${CONFIG_DIR}"
 
@@ -1964,7 +1993,7 @@ function pull_run_glue() {
 
     if docker inspect xiaoyaliu/glue:latest > /dev/null 2>&1; then
         local_sha=$(docker inspect --format='{{index .RepoDigests 0}}' xiaoyaliu/glue:latest 2> /dev/null | cut -f2 -d:)
-        remote_sha=$(curl -s -m 10 "https://hub.docker.com/v2/repositories/xiaoyaliu/glue/tags/latest" | grep -o '"digest":"[^"]*' | grep -o '[^"]*$' | tail -n1 | cut -f2 -d:)
+        remote_sha=$(curl -fsSL -m 10 "https://hub.docker.com/v2/repositories/xiaoyaliu/glue/tags/latest" | grep -o '"digest":"[^"]*' | grep -o '[^"]*$' | tail -n1 | cut -f2 -d:)
         if [ "$local_sha" != "$remote_sha" ]; then
             docker rmi xiaoyaliu/glue:latest
             docker_pull "xiaoyaliu/glue:latest"
@@ -2010,7 +2039,7 @@ function pull_run_glue_xh() {
 
     if docker inspect xiaoyaliu/glue:latest > /dev/null 2>&1; then
         local_sha=$(docker inspect --format='{{index .RepoDigests 0}}' xiaoyaliu/glue:latest 2> /dev/null | cut -f2 -d:)
-        remote_sha=$(curl -s -m 10 "https://hub.docker.com/v2/repositories/xiaoyaliu/glue/tags/latest" | grep -o '"digest":"[^"]*' | grep -o '[^"]*$' | tail -n1 | cut -f2 -d:)
+        remote_sha=$(curl -fsSL -m 10 "https://hub.docker.com/v2/repositories/xiaoyaliu/glue/tags/latest" | grep -o '"digest":"[^"]*' | grep -o '[^"]*$' | tail -n1 | cut -f2 -d:)
         if [ "$local_sha" != "$remote_sha" ]; then
             docker rmi xiaoyaliu/glue:latest
             docker_pull "xiaoyaliu/glue:latest"
@@ -3125,8 +3154,8 @@ function install_lovechen_embyserver() {
         rm -rf ${MEDIA_DIR}/config/data/library.db-shm
     fi
     chmod 777 ${MEDIA_DIR}/config/data/library.org.db
-    curl -o ${MEDIA_DIR}/config/data/library.db https://cdn.jsdelivr.net/gh/xiaoyaDev/xiaoya-alist@latest/emby_lovechen/library.db
-    curl -o ${MEDIA_DIR}/temp.sql https://cdn.jsdelivr.net/gh/xiaoyaDev/xiaoya-alist@latest/emby_lovechen/temp.sql
+    curl -fsSL -o ${MEDIA_DIR}/config/data/library.db https://cdn.jsdelivr.net/gh/xiaoyaDev/xiaoya-alist@latest/emby_lovechen/library.db
+    curl -fsSL -o ${MEDIA_DIR}/temp.sql https://cdn.jsdelivr.net/gh/xiaoyaDev/xiaoya-alist@latest/emby_lovechen/temp.sql
     pull_run_glue sqlite3 /media/config/data/library.db ".read /media/temp.sql"
 
     INFO "数据库转换成功！"
@@ -3609,7 +3638,7 @@ function oneclick_upgrade_emby() {
     emby_name=$(cat ${DDSREM_CONFIG_DIR}/container_name/xiaoya_emby_name.txt)
     if docker inspect ddsderek/runlike:latest > /dev/null 2>&1; then
         local_sha=$(docker inspect --format='{{index .RepoDigests 0}}' ddsderek/runlike:latest 2> /dev/null | cut -f2 -d:)
-        remote_sha=$(curl -s -m 10 "https://hub.docker.com/v2/repositories/ddsderek/runlike/tags/latest" | grep -o '"digest":"[^"]*' | grep -o '[^"]*$' | tail -n1 | cut -f2 -d:)
+        remote_sha=$(curl -fsSL -m 10 "https://hub.docker.com/v2/repositories/ddsderek/runlike/tags/latest" | grep -o '"digest":"[^"]*' | grep -o '[^"]*$' | tail -n1 | cut -f2 -d:)
         if [ "$local_sha" != "$remote_sha" ]; then
             docker rmi ddsderek/runlike:latest
             docker_pull "ddsderek/runlike:latest"
@@ -3851,7 +3880,7 @@ function emby_close_6908_port() {
     emby_name="$(cat ${DDSREM_CONFIG_DIR}/container_name/xiaoya_emby_name.txt)"
     if docker inspect ddsderek/runlike:latest > /dev/null 2>&1; then
         local_sha=$(docker inspect --format='{{index .RepoDigests 0}}' ddsderek/runlike:latest 2> /dev/null | cut -f2 -d:)
-        remote_sha=$(curl -s -m 10 "https://hub.docker.com/v2/repositories/ddsderek/runlike/tags/latest" | grep -o '"digest":"[^"]*' | grep -o '[^"]*$' | tail -n1 | cut -f2 -d:)
+        remote_sha=$(curl -fsSL -m 10 "https://hub.docker.com/v2/repositories/ddsderek/runlike/tags/latest" | grep -o '"digest":"[^"]*' | grep -o '[^"]*$' | tail -n1 | cut -f2 -d:)
         if [ "$local_sha" != "$remote_sha" ]; then
             docker rmi ddsderek/runlike:latest
             docker_pull "ddsderek/runlike:latest"
@@ -4759,7 +4788,7 @@ function main_xiaoya_all_emby() {
     4)
         clear
         get_config_dir
-        bash -c "$(curl -sLk https://ddsrem.com/xiaoya/emby_config_editor.sh)" -s ${CONFIG_DIR}
+        bash -c "$(curl -fsLk https://ddsrem.com/xiaoya/emby_config_editor.sh)" -s ${CONFIG_DIR}
         main_xiaoya_all_emby
         ;;
     5)
@@ -5646,8 +5675,7 @@ function uninstall_xiaoya_aliyuntvtoken_connector() {
             settings_aliyunpan_opentoken "${config_dir}" force
         fi
     else
-        INFO "切换使用公共鉴权接口：https://www.voicehub.top/api/v1/oauth/alipan/token"
-        echo "https://www.voicehub.top/api/v1/oauth/alipan/token" > "${config_dir}/open_tv_token_url.txt"
+        echo "http://172.17.0.1:34278/oauth/alipan/token" > "${config_dir}/open_tv_token_url.txt"
     fi
 
     if docker container inspect "${xiaoya_name}" > /dev/null 2>&1; then
